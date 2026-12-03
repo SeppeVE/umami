@@ -2312,6 +2312,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/websites/{websiteId}/search': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get search engine data
+     * @description Returns clicks, impressions, top queries and top pages from Google Search Console and Bing Webmaster Tools for the website domain.
+     */
+    get: operations['getWebsiteSearch'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/websites/{websiteId}/segments': {
     parameters: {
       query?: never;
@@ -2944,6 +2964,37 @@ export interface components {
       /** @description Fraction of sessions to record for replay, from 0 to 1. */
       sampleRate?: number;
     };
+    SearchSource: {
+      configured: boolean;
+      daily?: {
+        clicks: number;
+        impressions: number;
+        x: string;
+      }[];
+      /** @description Error details returned when the operation fails. */
+      error?: string;
+      pages?: {
+        clicks: number;
+        ctr: number;
+        impressions: number;
+        label: string;
+        position: number | null;
+      }[];
+      queries?: {
+        clicks: number;
+        ctr: number;
+        impressions: number;
+        label: string;
+        position: number | null;
+      }[];
+      site?: string;
+      totals?: {
+        clicks: number;
+        ctr: number;
+        impressions: number;
+        position: number | null;
+      };
+    };
     TimeSeriesPoint: {
       /** @description Bucket start (ISO date/time). */
       x: string;
@@ -3089,6 +3140,10 @@ export interface components {
        * @description Start of the date range as an ISO 8601 date or date-time.
        */
       startDate?: string;
+    };
+    WebsiteSearch: {
+      bing: components['schemas']['SearchSource'];
+      google: components['schemas']['SearchSource'];
     };
     WebsiteSession: {
       /** @description Browser used by the visitor. */
@@ -19396,6 +19451,80 @@ export interface operations {
             /** @description Analytics for the comparison period. */
             comparison: unknown;
           };
+        };
+      };
+      /** @description Bad request. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "bad-request",
+           *         "message": "Bad request.",
+           *         "status": 400
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ApiError'];
+        };
+      };
+      /** @description Unauthorized. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "error": {
+           *         "code": "unauthorized",
+           *         "message": "Unauthorized.",
+           *         "status": 401
+           *       }
+           *     }
+           */
+          'application/json': components['schemas']['ApiError'];
+        };
+      };
+    };
+  };
+  getWebsiteSearch: {
+    parameters: {
+      query?: {
+        /** @description Comparison period: prev for the previous period or yoy for the same period last year. */
+        compare?: 'prev' | 'yoy';
+        /** @description End of the date range as a Unix timestamp in milliseconds. */
+        endAt?: number;
+        /** @description End of the date range as an ISO 8601 date or date-time. */
+        endDate?: string;
+        /** @description Start of the date range as a Unix timestamp in milliseconds. */
+        startAt?: number;
+        /** @description Start of the date range as an ISO 8601 date or date-time. */
+        startDate?: string;
+        /** @description IANA time zone used to interpret dates and group results, for example America/New_York. */
+        timezone?: string;
+        /** @description Time interval used to group results: minute, hour, day, month, or year. */
+        unit?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Website ID. */
+        websiteId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Search engine data per source. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WebsiteSearch'];
         };
       };
       /** @description Bad request. */
