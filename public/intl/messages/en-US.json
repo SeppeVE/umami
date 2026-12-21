@@ -106,6 +106,7 @@
     "dropoff": "Dropoff",
     "duration": "Duration",
     "min-duration-seconds": "Minimum duration (seconds)",
+    "hide-short-sessions": "Hide sessions under {seconds}s",
     "edit": "Edit",
     "design": "Design",
     "edit-member": "Edit member",
