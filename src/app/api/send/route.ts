@@ -12,7 +12,13 @@ import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, serverError } from '@/lib/response';
 import { anyObjectParam, urlOrPathParam } from '@/lib/schema';
 import { safeDecodeURI, safeDecodeURIComponent } from '@/lib/url';
-import { createSession, saveEvent, saveSessionData, saveSessionLink, updateSession } from '@/queries/sql';
+import {
+  createSession,
+  saveEvent,
+  saveSessionData,
+  saveSessionLink,
+  updateSession,
+} from '@/queries/sql';
 
 interface Cache {
   websiteId: string;
@@ -20,6 +26,10 @@ interface Cache {
   visitId: string;
   iat: number;
   sessionLinkId?: string;
+  // Present on tokens issued by this fork: the inputs that must still match
+  // for the cached session to be kept when the client's IP changes.
+  distinctId?: string;
+  salt?: string;
 }
 
 // Reject strings whose first character is a spreadsheet formula trigger to
@@ -159,7 +169,21 @@ export async function POST(request: Request) {
 
     // Identified users need a separate deterministic session from anonymous users
     // who happen to share the same IP address and user agent.
-    const sessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');
+    const computedSessionId = uuid(sourceId, ip, userAgent, sessionSalt, distinctId ?? '');
+
+    // Keep the tab's session when only the network changed. Visitors behind
+    // rotating egress IPs (school/company web filters, mobile networks, VPNs)
+    // would otherwise get a new session on almost every request. A changed
+    // distinct ID, website or salt period still starts a new session.
+    const keepCachedSession =
+      !!websiteId &&
+      !!cache?.sessionId &&
+      cache.websiteId === websiteId &&
+      typeof cache.distinctId === 'string' &&
+      cache.distinctId === (distinctId ?? '') &&
+      cache.salt === sessionSalt;
+
+    const sessionId = keepCachedSession && cache ? cache.sessionId : computedSessionId;
     const sessionDrift = !!websiteId && !!cache?.sessionId && cache.sessionId !== sessionId;
     const shouldEnsureSession = !clickhouse.enabled && sessionDrift;
 
@@ -376,7 +400,16 @@ export async function POST(request: Request) {
     }
 
     const token = createToken(
-      { websiteId, sessionId, visitId, iat, sessionLinkId, type: CACHE_TOKEN_TYPE },
+      {
+        websiteId,
+        sessionId,
+        visitId,
+        iat,
+        sessionLinkId,
+        distinctId: distinctId ?? '',
+        salt: sessionSalt,
+        type: CACHE_TOKEN_TYPE,
+      },
       secret(),
     );
 

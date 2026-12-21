@@ -101,7 +101,13 @@ function makeComputedSessionId(
   const createdAt = new Date(timestamp * 1000);
   const sessionSalt = getSalt(process.env.SALT_ROTATION || 'month', createdAt);
 
-  return uuid(sourceId, defaultClientInfo.ip, defaultClientInfo.userAgent, sessionSalt, distinctId ?? '');
+  return uuid(
+    sourceId,
+    defaultClientInfo.ip,
+    defaultClientInfo.userAgent,
+    sessionSalt,
+    distinctId ?? '',
+  );
 }
 
 beforeEach(() => {
@@ -624,6 +630,61 @@ describe('cache token handling', () => {
     expect(savedEvent.sessionId).toBe(body.sessionId);
     expect(savedEvent.visitId).not.toBe('cached-visit');
     expect(body.visitId).toBe(savedEvent.visitId);
+  });
+
+  test('keeps the cached session and visit when only the client IP changed', async () => {
+    const createdAt = new Date();
+    const token = makeCacheToken({
+      distinctId: '',
+      salt: getSalt(process.env.SALT_ROTATION || 'month', createdAt),
+    });
+    getClientInfoMock.mockResolvedValue({ ...defaultClientInfo, ip: '198.51.100.77' } as any);
+
+    const response = await callPOST(
+      { type: 'event', payload: { website: WEBSITE_ID, url: '/', name: 'jcard_pdf_exported' } },
+      { headers: { 'x-umami-cache': token } },
+    );
+
+    const savedEvent = saveEventMock.mock.calls[0][0] as Record<string, any>;
+
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect(savedEvent.sessionId).toBe('cached-session');
+    expect(savedEvent.visitId).toBe('cached-visit');
+    await expect(response.json()).resolves.toMatchObject({
+      sessionId: 'cached-session',
+      visitId: 'cached-visit',
+    });
+  });
+
+  test('starts a new session when the distinct ID changed even with a fork cache token', async () => {
+    const token = makeCacheToken({
+      distinctId: '',
+      salt: getSalt(process.env.SALT_ROTATION || 'month', new Date()),
+    });
+
+    const response = await callPOST(
+      { type: 'identify', payload: { website: WEBSITE_ID, id: 'user-42' } },
+      { headers: { 'x-umami-cache': token } },
+    );
+
+    const body = (await response.json()) as Record<string, any>;
+
+    expect(createSessionMock).toHaveBeenCalledTimes(1);
+    expect(body.sessionId).not.toBe('cached-session');
+  });
+
+  test('starts a new session when the cached salt period is over', async () => {
+    const token = makeCacheToken({ distinctId: '', salt: 'previous-period' });
+
+    const response = await callPOST(
+      { type: 'event', payload: { website: WEBSITE_ID, url: '/' } },
+      { headers: { 'x-umami-cache': token } },
+    );
+
+    const body = (await response.json()) as Record<string, any>;
+
+    expect(createSessionMock).toHaveBeenCalledTimes(1);
+    expect(body.sessionId).not.toBe('cached-session');
   });
 
   test('an invalid cache token falls back to website lookup', async () => {
