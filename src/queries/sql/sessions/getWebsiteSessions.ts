@@ -20,7 +20,7 @@ export async function getWebsiteSessions(
 
 async function relationalQuery(websiteId: string, filters: QueryFilters) {
   const { pagedRawQuery, parseFilters } = prisma;
-  const { search } = filters;
+  const { search, minDuration } = filters;
   const { filterQuery, dateQuery, cohortQuery, queryParams } = parseFilters({
     ...filters,
     websiteId,
@@ -34,6 +34,11 @@ async function relationalQuery(websiteId: string, filters: QueryFilters) {
            or os ilike {{search}}
            or device ilike {{search}})`
     : '';
+
+  const havingQuery =
+    minDuration > 0
+      ? `having extract(epoch from max(website_event.created_at) - min(website_event.created_at)) >= {{minDuration}}`
+      : '';
 
   return pagedRawQuery(
     `
@@ -75,8 +80,9 @@ async function relationalQuery(websiteId: string, filters: QueryFilters) {
       session.country, 
       session.region, 
       session.city
+    ${havingQuery}
     `,
-    queryParams,
+    { ...queryParams, minDuration },
     filters,
     FUNCTION_NAME,
     'max(website_event.created_at) desc, session.session_id',
@@ -85,7 +91,7 @@ async function relationalQuery(websiteId: string, filters: QueryFilters) {
 
 async function clickhouseQuery(websiteId: string, filters: QueryFilters) {
   const { pagedRawQuery, parseFilters, getDateStringSQL } = clickhouse;
-  const { search } = filters;
+  const { search, minDuration } = filters;
   const { filterQuery, dateQuery, cohortQuery, queryParams } = parseFilters(
     {
       ...filters,
@@ -107,6 +113,11 @@ async function clickhouseQuery(websiteId: string, filters: QueryFilters) {
     /referrer_domain != hostname/g,
     'website_event.referrer_domain != website_event.hostname',
   );
+
+  const havingQuery = (minTime: string, maxTime: string) =>
+    minDuration > 0
+      ? `having dateDiff('second', ${minTime}, ${maxTime}) >= {minDuration:UInt32}`
+      : '';
 
   let sql = '';
 
@@ -138,6 +149,7 @@ async function clickhouseQuery(websiteId: string, filters: QueryFilters) {
     ${normalizedFilterQuery}
     ${searchQuery}
     group by session_id
+    ${havingQuery('min(created_at)', 'max(created_at)')}
     order by lastAt desc, id
     `;
   } else {
@@ -168,9 +180,10 @@ async function clickhouseQuery(websiteId: string, filters: QueryFilters) {
     ${normalizedFilterQuery}
     ${searchQuery}
     group by session_id
+    ${havingQuery('min(min_time)', 'max(max_time)')}
     order by lastAt desc, id
     `;
   }
 
-  return pagedRawQuery(sql, queryParams, filters, FUNCTION_NAME);
+  return pagedRawQuery(sql, { ...queryParams, minDuration }, filters, FUNCTION_NAME);
 }

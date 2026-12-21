@@ -395,6 +395,7 @@ export const labels: Record<string, string> = {
   recorderCode: 'label.recorder-code',
   sampleRate: 'label.sample-rate',
   minDurationSeconds: 'label.min-duration-seconds',
+  hideShortSessions: 'label.hide-short-sessions',
   maskLevel: 'label.mask-level',
   maxDuration: 'label.max-duration',
   blockSelector: 'label.block-selector',
