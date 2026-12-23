@@ -251,6 +251,9 @@ type MetricEntry = PerformanceEntry & {
   const credentials = (config('fetch-credentials') || 'omit') as RequestCredentials;
   const perf = config('performance') === _true;
   const autoPageview = config('auto-pageview') !== _false;
+  // Optional: keep the session token across reloads ('tab') or across tabs ('local').
+  // Without it the token lives in memory and a reload starts over.
+  const sessionStore = config('session-storage');
 
   const domains = domain.split(',').map(n => n.trim());
   const host =
@@ -262,6 +265,36 @@ type MetricEntry = PerformanceEntry & {
   const delayDuration = 300;
 
   /* Helper functions */
+
+  let cacheStore: Storage | undefined;
+  try {
+    cacheStore =
+      sessionStore === 'local'
+        ? localStorage
+        : sessionStore === 'tab'
+          ? window.sessionStorage
+          : undefined;
+  } catch {
+    /* Storage blocked: fall back to the in-memory token. */
+  }
+  const cacheKey = `umami.cache.${website}`;
+
+  const loadCache = (): string | undefined => {
+    try {
+      return cacheStore?.getItem(cacheKey) || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const saveCache = (value: string | undefined) => {
+    try {
+      if (value) cacheStore?.setItem(cacheKey, value);
+      else cacheStore?.removeItem(cacheKey);
+    } catch {
+      /* no-op */
+    }
+  };
 
   const normalize = (raw: string | URL): string => {
     if (!raw) return raw as string;
@@ -412,6 +445,7 @@ type MetricEntry = PerformanceEntry & {
       if (data) {
         disabled = !!data.disabled;
         cache = data.cache;
+        saveCache(cache);
       }
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
     } catch (_e) {
@@ -450,6 +484,7 @@ type MetricEntry = PerformanceEntry & {
     }
 
     cache = '';
+    saveCache(undefined);
     return send(
       {
         ...getPayload(),
@@ -641,7 +676,7 @@ type MetricEntry = PerformanceEntry & {
 
   let initialized = false;
   let disabled = false;
-  let cache: string | undefined;
+  let cache: string | undefined = loadCache();
   let identity = distinctId;
   let flushPerformance: (() => void) | undefined;
 
